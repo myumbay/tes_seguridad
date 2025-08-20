@@ -1,0 +1,67 @@
+name: CI Seguridad WebGoat
+
+on: [push, pull_request]
+
+jobs:
+  sast:
+    name: SAST (CodeQL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Ejecutar CodeQL SAST
+        uses: github/codeql-action/analyze@v2
+        with:
+          category: security
+
+  sca:
+    name: SCA (Dependency-Check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Dependency-Check
+        run: |
+          dependency-check --scan . --format "HTML" --out report/
+
+  dast:
+    name: DAST (OWASP ZAP)
+    runs-on: ubuntu-latest
+    services:
+      webgoat:
+        image: webgoat/webgoat
+        ports:
+          - 8080:8080
+    steps:
+      - name: Esperar inicio
+        run: sleep 60
+      - name: Escaneo ZAP
+        uses: zaproxy/action-baseline@v0.5.0
+        with:
+          target: 'http://localhost:8080/WebGoat'
+
+  sbom:
+    name: Generar SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Generate SBOM (Syft)
+        run: syft . -o spdx-json > sbom.json
+
+  secrets:
+    name: Escaneo de secretos (truffleHog)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Scan secrets
+        uses: trufflesecurity/trufflehog-actions@v2
+        with:
+          path: .
+
+  block:
+    name: Bloquear si hay vulnerabilidades críticas
+    needs: [sast, sca, dast, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar reportes
+        run: |
+          echo "Analizar reportes y fallar si hay hallazgos críticos"
+          exit 1  # Modificar según resultados reales
